@@ -1,0 +1,16 @@
+# Données sensibles / lourdes
+data/raw/
+data/processed/
+
+# Fichiers R temporaires
+.Rhistory
+.RData
+.Rproj.user/
+*.Rproj
+
+# Outputs générés automatiquement (optionnel — retire si tu veux les versionner)
+output/report/
+
+# Système
+.DS_Store
+Thumbs.db
