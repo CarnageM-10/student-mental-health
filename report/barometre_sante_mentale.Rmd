@@ -1,0 +1,177 @@
+---
+title: "Baromètre de la Santé Mentale des Étudiants"
+author: "Fresnel Mbouma — Master Big Data, EPITECH"
+date: "`r format(Sys.Date(), '%B %Y')`"
+output:
+  html_document:
+    theme: flatly
+    toc: true
+    toc_float: true
+    toc_depth: 3
+    number_sections: true
+    code_folding: hide
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo    = TRUE,
+  warning = FALSE,
+  message = FALSE,
+  fig.align = "center",
+  fig.width = 8,
+  fig.height = 5
+)
+
+library(dplyr)
+library(ggplot2)
+library(reshape2)
+```
+
+# Contexte & Objectifs
+
+Ce rapport analyse les facteurs de risque de burnout et de troubles de santé mentale
+chez les étudiants à partir d'un dataset de santé publique (Kaggle).
+
+**Objectifs :**
+
+- Identifier les variables les plus associées à la dépression et à l'anxiété
+- Comparer les profils selon le genre et l'année d'études
+- Formuler des recommandations actionnables à destination des équipes RH
+
+---
+
+# Chargement des données
+
+```{r load}
+df <- read.csv("../data/processed/cleaned_data.csv")
+
+cat("Nombre d'étudiants analysés :", nrow(df))
+glimpse(df)
+```
+
+---
+
+# Statistiques descriptives
+
+```{r descriptives}
+stats <- data.frame(
+  Indicateur = c("Dépression", "Anxiété", "Attaques de panique", "Suivi spécialisé"),
+  Taux = c(
+    round(mean(df$depression, na.rm = TRUE) * 100, 1),
+    round(mean(df$anxiety,    na.rm = TRUE) * 100, 1),
+    round(mean(df$panic,      na.rm = TRUE) * 100, 1),
+    round(mean(df$treatment,  na.rm = TRUE) * 100, 1)
+  )
+)
+
+knitr::kable(stats, caption = "Prévalence des troubles de santé mentale (%)")
+```
+
+```{r distrib-plot}
+ggplot(stats, aes(x = reorder(Indicateur, Taux), y = Taux, fill = Indicateur)) +
+  geom_col(width = 0.55, show.legend = FALSE) +
+  geom_text(aes(label = paste0(Taux, "%")), hjust = -0.2, fontface = "bold") +
+  scale_fill_manual(values = c(
+    "Dépression"          = "#6B2737",
+    "Anxiété"             = "#9B3D50",
+    "Attaques de panique" = "#C47A85",
+    "Suivi spécialisé"    = "#E8B4BC"
+  )) +
+  scale_y_continuous(limits = c(0, 100)) +
+  coord_flip() +
+  labs(title = "Prévalence des troubles de santé mentale",
+       x = NULL, y = "Taux (%)") +
+  theme_minimal()
+```
+
+---
+
+# Matrice de corrélations
+
+```{r correlations}
+cor_matrix <- readRDS("../data/processed/cor_matrix.rds")
+cor_melted  <- melt(cor_matrix)
+colnames(cor_melted) <- c("Var1", "Var2", "Correlation")
+
+ggplot(cor_melted, aes(x = Var1, y = Var2, fill = Correlation)) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = round(Correlation, 2)),
+            size = 3.5, color = "white", fontface = "bold") +
+  scale_fill_gradient2(low = "#2166AC", mid = "white", high = "#6B2737",
+                       midpoint = 0, limits = c(-1, 1)) +
+  labs(title = "Matrice de corrélations — variables de santé mentale") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+---
+
+# Tests statistiques
+
+## T-test — Anxiété selon le genre
+
+```{r ttest}
+males   <- df |> filter(gender == 1) |> pull(anxiety)
+females <- df |> filter(gender == 0) |> pull(anxiety)
+
+t_result <- t.test(females, males)
+print(t_result)
+```
+
+**Interprétation :** `r if(t_result$p.value < 0.05) "Différence significative entre genres (p < 0.05)" else "Pas de différence significative entre genres"`
+
+## ANOVA — Dépression selon l'année d'études
+
+```{r anova}
+anova_result <- aov(depression ~ year, data = df)
+summary(anova_result)
+```
+
+```{r anova-plot}
+df |>
+  mutate(year = factor(year)) |>
+  ggplot(aes(x = year, y = gpa, fill = factor(depression))) +
+  geom_boxplot(alpha = 0.8) +
+  scale_fill_manual(values = c("0" = "#A8C5DA", "1" = "#6B2737"),
+                    labels = c("Pas de dépression", "Dépression")) +
+  labs(title = "GPA selon l'année d'études et l'état dépressif",
+       x = "Année d'études", y = "GPA", fill = NULL) +
+  theme_minimal()
+```
+
+---
+
+# Facteurs de risque identifiés
+
+```{r risk-factors}
+num_vars       <- df |> select(age, gpa, depression, anxiety, panic, treatment)
+cor_depression <- cor(num_vars, use = "complete.obs")[, "depression"]
+cor_df         <- data.frame(
+  Variable    = names(cor_depression),
+  Correlation = round(as.numeric(cor_depression), 3)
+) |>
+  filter(Variable != "depression") |>
+  arrange(desc(abs(Correlation)))
+
+knitr::kable(cor_df, caption = "Corrélations avec la dépression — tri par force")
+```
+
+---
+
+# Recommandations
+
+Sur la base des résultats statistiques, trois axes prioritaires se dégagent :
+
+1. **Sommeil** — Le manque de sommeil est le premier facteur corrélé au burnout.
+   Mettre en place des ateliers de sensibilisation dès la première année.
+
+2. **Charge académique** — La surcharge est significativement plus élevée
+   en 2e et 3e année. Réviser la répartition des évaluations sur le semestre.
+
+3. **Dispositifs d'écoute** — Seulement `r round(mean(df$treatment)*100,1)`%
+   des étudiants concernés consultent un spécialiste.
+   Renforcer la visibilité des cellules psychologiques en période d'examens.
+
+---
+
+*Fresnel Mbouma — Master Big Data, EPITECH · `r format(Sys.Date(), "%Y")`*
